@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>Гиперкуб АСПО</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="Hypercube3D.css" />
+  <!-- Three.js CDN -->
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+  <!-- OrbitControls для управления камерой -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three-orbitcontrols/2.110.3/OrbitControls.min.js"></script>
+</head>
+<body>
+  <div class="hypercube-container">
+    <!-- Верхняя панель управления осями и диапазонами -->
+    <div class="hypercube-controls">
+      <!-- Основанные слайдеры по осям -->
+      <div class="control-group-inline">
+        <div class="slider-full-label">Давление на забое P (бар)</div>
+        <input id="slider-p" class="slider" type="range" />
+        <div id="value-p" class="control-value"></div>
+      </div>
+      <div class="control-group-inline">
+        <div class="slider-full-label">Температура на забое T (°C)</div>
+        <input id="slider-t" class="slider" type="range" />
+        <div id="value-t" class="control-value"></div>
+      </div>
+      <div class="control-group-inline">
+        <div class="slider-full-label">Массовая доля АСПО C (%)</div>
+        <input id="slider-c" class="slider" type="range" />
+        <div id="value-c" class="control-value"></div>
+      </div>
+
+      <!-- Блок настройки диапазонов -->
+      <div class="control-group">
+        <label>Настроить диапазоны осей</label>
+        <div style="display:flex; flex-wrap:wrap; gap:0.4rem 0.6rem; align-items:flex-end; max-width:520px;">
+          <!-- P -->
+          <div style="display:flex; flex-direction:column; gap:0.2rem; min-width:150px;">
+            <span class="slider-full-label">P (бар): мин / макс</span>
+            <div style="display:flex; gap:0.35rem;">
+              <input id="range-p-min" type="number" step="1" style="width:80px;" />
+              <input id="range-p-max" type="number" step="1" style="width:80px;" />
+            </div>
+          </div>
+          <!-- T -->
+          <div style="display:flex; flex-direction:column; gap:0.2rem; min-width:150px;">
+            <span class="slider-full-label">T (°C): мин / макс</span>
+            <div style="display:flex; gap:0.35rem;">
+              <input id="range-t-min" type="number" step="0.5" style="width:80px;" />
+              <input id="range-t-max" type="number" step="0.5" style="width:80px;" />
+            </div>
+          </div>
+          <!-- C -->
+          <div style="display:flex; flex-direction:column; gap:0.2rem; min-width:150px;">
+            <span class="slider-full-label">C (% АСПО): мин / макс</span>
+            <div style="display:flex; gap:0.35rem;">
+              <input id="range-c-min" type="number" step="0.1" style="width:80px;" />
+              <input id="range-c-max" type="number" step="0.1" style="width:80px;" />
+            </div>
+          </div>
+          <button id="ranges-reset-btn" class="cube-goto-btn" type="button" style="margin-left:auto; margin-top:0.35rem;">
+            Сбросить к дефолту
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Основная визуализация: левая колонка (инфо) + правая (3D-куб) -->
+    <div class="hypercube-visualization">
+      <!-- Левая колонка -->
+      <div class="cube-info">
+        <h3>Параметры скважины и расчёт</h3>
+
+        <div class="cube-metrics">
+          <div class="metric">
+            <div class="metric-label">Давление на забое P (бар)</div>
+            <div id="metric-p" class="metric-value">—</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">Температура на забое T (°C)</div>
+            <div id="metric-t" class="metric-value">—</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">Массовая доля АСПО C (%)</div>
+            <div id="metric-c" class="metric-value">—</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">Глубина выпадения АСПО</div>
+            <div id="metric-depth" class="metric-value">—</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">Рекомендуемый метод борьбы</div>
+            <div id="metric-method" class="metric-value">—</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">Уровень риска</div>
+            <div id="metric-risk" class="metric-value">—</div>
+          </div>
+        </div>
+
+        <!-- SVG-схема скважины -->
+        <div style="margin-top:1.2rem;">
+          <svg id="well-svg" width="260" height="460" viewBox="0 0 260 460">
+            <!-- опасная зона (градиент выше метки) -->
+            <defs>
+              <linearGradient id="dangerGradient" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#fee2e2" stop-opacity="0.85" />
+                <stop offset="100%" stop-color="#fee2e2" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <rect id="danger-zone" x="92" y="30" width="76" height="0" fill="url(#dangerGradient)" />
+            <!-- вертикальная труба НКТ -->
+            <rect x="110" y="30" width="40" height="400" rx="8" fill="#e2e8f0" stroke="#2d5a87" stroke-width="12" />
+            <!-- забой -->
+            <circle cx="130" cy="435" r="22" fill="#1e3a5f" />
+            <!-- метка выпадения (красная линия + треугольник) -->
+            <line id="precip-line" x1="80" y1="150" x2="180" y2="150" stroke="#ef4444" stroke-width="9" stroke-dasharray="6,4" />
+            <polygon id="precip-arrow" points="75,150 95,135 95,165" fill="#ef4444" />
+            <text id="precip-label" x="195" y="155" font-size="13" fill="#2c3e50" font-weight="700">—</text>
+          </svg>
+        </div>
+
+        <!-- Легенда палитры -->
+        <div class="cube-palette-legend">
+          <span class="cube-legend-cold">Низкий риск</span>
+          <div class="cube-legend-gradient"></div>
+          <span class="cube-legend-hot">Высокий риск</span>
+        </div>
+
+        <!-- Переключатель рисков -->
+        <label class="cube-risks-toggle">
+          <input id="toggle-risks" type="checkbox" />
+          <span>Показать риски</span>
+        </label>
+
+        <!-- Инструкции -->
+        <div class="hypercube-instructions" style="margin-top:1.2rem;">
+          <p>Двигайте слайдеры — точка в кубе перемещается.</p>
+          <p>Глубина выпадения АСПО и схема скважины обновляются мгновенно.</p>
+          <p>Открывайте воронку — получайте готовые рекомендации по борьбе.</p>
+          <p>При C &gt; 10% тепловые методы подсвечиваются красным.</p>
+        </div>
+      </div>
+
+      <!-- Правая колонка: 3D‑окно гиперкуба -->
+      <div id="hypercube-window" class="hypercube-window">
+        <div class="cube-canvas-wrap">
+          <button id="funnel-toggle-btn" class="cube-close-funnel-btn" type="button">
+            Открыть воронку рекомендаций
+          </button>
+          <button id="fullscreen-toggle-btn" class="cube-fullscreen-btn" type="button">
+            Полный экран
+          </button>
+
+          <!-- Оси (DOM-метки поверх канваса, используют готовые классы) -->
+          <div style="position:absolute; left:14px; bottom:12px; display:flex; flex-direction:column; gap:0.25rem; z-index:5;">
+            <span class="cube-axis-label">P (бар)</span>
+            <span class="cube-axis-label">T (°C)</span>
+            <span class="cube-axis-label">% АСПО</span>
+          </div>
+
+          <!-- Канвас Three.js -->
+          <canvas id="cube3d" class="cube-canvas"></canvas>
+        </div>
+
+        <!-- Панель воронки рекомендаций -->
+        <div id="variant-panel" class="variant-space-panel" style="display:none;">
+          <div class="variant-space-header">
+            <span>Воронка рекомендаций по борьбе с АСПО</span>
+            <div class="variant-space-3d-close">
+              <button id="variant-close-btn" type="button">Закрыть воронку</button>
+            </div>
+          </div>
+          <div class="variant-space-scroll">
+            <div class="variant-space-inner" style="height:180px;">
+              <!-- Уровень 1: методы -->
+              <div class="variant-space-level" style="top:8px;">
+                <div class="variant-space-level-label">Уровень 1: метод борьбы</div>
+                <button class="variant-space-level-item" data-method="thermal" type="button">
+                  🔥 Тепловой
+                </button>
+                <button class="variant-space-level-item" data-method="mechanical" type="button">
+                  🛠 Механический
+                </button>
+                <button class="variant-space-level-item" data-method="chemical" type="button">
+                  ⚗️ Химический
+                </button>
+              </div>
+              <!-- Уровень 2: решения -->
+              <div class="variant-space-level" style="top:68px;">
+                <div class="variant-space-level-label">Уровень 2: конкретное решение</div>
+                <button class="variant-space-level-item" data-solution="thermal-cable" data-method="thermal" type="button">
+                  Греющий кабель
+                </button>
+                <button class="variant-space-level-item" data-solution="thermal-wash" data-method="thermal" type="button">
+                  Горячая промывка
+                </button>
+                <button class="variant-space-level-item" data-solution="thermal-steam" data-method="thermal" type="button">
+                  Паровая обработка
+                </button>
+                <button class="variant-space-level-item" data-solution="chemical-dispersant" data-method="chemical" type="button">
+                  Диспергатор «АСПО-Блок»
+                </button>
+                <button class="variant-space-level-item" data-solution="chemical-solvent" data-method="chemical" type="button">
+                  Растворитель «Парафинол»
+                </button>
+                <button class="variant-space-level-item" data-solution="mechanical-scraper" data-method="mechanical" type="button">
+                  Механические скребки
+                </button>
+                <button class="variant-space-level-item" data-solution="mechanical-jet" data-method="mechanical" type="button">
+                  Гидроструйная очистка
+                </button>
+              </div>
+              <!-- Уровень 3: параметры -->
+              <div class="variant-space-level" style="top:128px;">
+                <div class="variant-space-level-label">Уровень 3: параметры решения</div>
+                <div id="solution-params" class="variant-space-level-item">
+                  Выберите метод и решение для расчёта параметров.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const TOTAL_DEPTH = 3500; // м
+      const SURFACE_T = 15; // °C на устье
+
+      function calculatePrecipOnsetT(P, C, T) {
+        let onsetT = 45 + 1.8 * C - 0.04 * P + 0.15 * (T - 85);
+        onsetT = Math.max(25, Math.min(105, onsetT));
+        return onsetT;
+      }
+
+      function calculatePrecipDepth(P, T, C) {
+        let onsetT = calculatePrecipOnsetT(P, C, T);
+
+        if (onsetT >= T) return { D_from_surface: TOTAL_DEPTH, D_from_bottom: 0, onsetT };
+        if (onsetT <= SURFACE_T) return { D_from_surface: 0, D_from_bottom: TOTAL_DEPTH, onsetT };
+
+        const gradient = (T - SURFACE_T) / TOTAL_DEPTH;
+        let D_from_surface = (onsetT - SURFACE_T) / gradient;
+        D_from_surface = Math.max(0, Math.min(TOTAL_DEPTH, Math.round(D_from_surface)));
+        const D_from_bottom = TOTAL_DEPTH - D_from_surface;
+        return { D_from_surface, D_from_bottom, onsetT };
+      }
+
+      // Состояние и localStorage
+      const DEFAULT_RANGES = {
+        P: { min: 100, max: 500, step: 1, value: 250 },
+        T: { min: 40, max: 120, step: 0.5, value: 85 },
+        C: { min: 0, max: 30, step: 0.1, value: 5.0 }
+      };
+
+      function loadState() {
+        try {
+          const ranges = JSON.parse(localStorage.getItem("hypercube_ranges")) || {};
+          const values = JSON.parse(localStorage.getItem("hypercube_values")) || {};
+          const funnel = JSON.parse(localStorage.getItem("hypercube_funnel")) || {};
+          const risksToggle = localStorage.getItem("hypercube_risksToggle");
+          return { ranges, values, funnel, risksToggle: risksToggle === "1" };
+        } catch (e) {
+          return { ranges: {}, values: {}, funnel: {}, risksToggle: false };
+        }
+      }
+
+      function saveState(part, data) {
+        try {
+          if (part === "ranges") {
+            localStorage.setItem("hypercube_ranges", JSON.stringify(data));
+          } else if (part === "values") {
+            localStorage.setItem("hypercube_values", JSON.stringify(data));
+          } else if (part === "funnel") {
+            localStorage.setItem("hypercube_funnel", JSON.stringify(data));
+          } else if (part === "risks") {
+            localStorage.setItem("hypercube_risksToggle", data ? "1" : "0");
+          }
+        } catch (e) {
+          // ignore
+        }
+      }
+
+      document.addEventListener("DOMContentLoaded", function () {
+        // DOM
+        const sliderP = document.getElementById("slider-p");
+        const sliderT = document.getElementById("slider-t");
+        const sliderC = document.getElementById("slider-c");
+        const valueP = document.getElementById("value-p");
+        const valueT = document.getElementById("value-t");
+        const valueC = document.getElementById("value-c");
+
+        const rangePMin = document.getElementById("range-p-min");
+        const rangePMax = document.getElementById("range-p-max");
+        const rangeTMin = document.getElementById("range-t-min");
+        const rangeTMax = document.getElementById("range-t-max");
+        const rangeCMin = document.getElementById("range-c-min");
+        const rangeCMax = document.getElementById("range-c-max");
+        const rangesResetBtn = document.getElementById("ranges-reset-btn");
+
+        const metricP = document.getElementById("metric-p");
+        const metricT = document.getElementById("metric-t");
+        const metricC = document.getElementById("metric-c");
+        const metricDepth = document.getElementById("metric-depth");
+        const metricMethod = document.getElementById("metric-method");
+        const metricRisk = document.getElementById("metric-risk");
+
+        const wellSvg = document.getElementById("well-svg");
+        const precipLine = document.getElementById("precip-line");
+        const precipArrow = document.getElementById("precip-arrow");
+        const precipLabel = document.getElementById("precip-label");
+        const dangerZone = document.getElementById("danger-zone");
+
+        const toggleRisks = document.getElementById("toggle-risks");
+
+        const hypercubeWindow = document.getElementById("hypercube-window");
+        const funnelToggleBtn = document.getElementById("funnel-toggle-btn");
+        const fullscreenToggleBtn = document.getElementById("fullscreen-toggle-btn");
+        const variantPanel = document.getElementById("variant-panel");
+        const variantCloseBtn = document.getElementById("variant-close-btn");
+        const solutionParams = document.getElementById("solution-params");
+
+        const level1Buttons = Array.from(
+          document.querySelectorAll(".variant-space-level-item[data-method]:not([data-solution])")
+        );
+        const level2Buttons = Array.from(
+          document.querySelectorAll(".variant-space-level-item[data-solution]")
+        );
+
+        // Инициализация состояния
+        const loaded = loadState();
+        const ranges = {
+          P: { ...DEFAULT_RANGES.P, ...(loaded.ranges.P || {}) },
+          T: { ...DEFAULT_RANGES.T, ...(loaded.ranges.T || {}) },
+          C: { ...DEFAULT_RANGES.C, ...(loaded.ranges.C || {}) }
+        };
+
+        const values = {
+          P: loaded.values.P != null ? loaded.values.P : ranges.P.value,
+          T: loaded.values.T != null ? loaded.values.T : ranges.T.value,
+          C: loaded.values.C != null ? loaded.values.C : ranges.C.value
+        };
+
+        let funnelState = {
+          method: loaded.funnel.method || null,
+          solution: loaded.funnel.solution || null
+        };
+
+        let isFunnelOpen =
+          loaded.funnel.isOpen != null ? !!loaded.funnel.isOpen : false;
+
+        if (typeof loaded.risksToggle === "boolean") {
+          toggleRisks.checked = loaded.risksToggle;
+        }
+
+        // Применение диапазонов к инпутам
+        function applyRangesToInputs() {
+          sliderP.min = ranges.P.min;
+          sliderP.max = ranges.P.max;
+          sliderP.step = ranges.P.step;
+          sliderT.min = ranges.T.min;
+          sliderT.max = ranges.T.max;
+          sliderT.step = ranges.T.step;
+          sliderC.min = ranges.C.min;
+          sliderC.max = ranges.C.max;
+          sliderC.step = ranges.C.step;
+
+          rangePMin.value = ranges.P.min;
+          rangePMax.value = ranges.P.max;
+          rangeTMin.value = ranges.T.min;
+          rangeTMax.value = ranges.T.max;
+          rangeCMin.value = ranges.C.min;
+          rangeCMax.value = ranges.C.max;
+        }
+
+        function clampValue(axis, val) {
+          const r = ranges[axis];
+          const num = parseFloat(val);
+          if (isNaN(num)) return r.min;
+          return Math.min(r.max, Math.max(r.min, num));
+        }
+
+        applyRangesToInputs();
+
+        // Установка начальных значений слайдеров
+        sliderP.value = clampValue("P", values.P);
+        sliderT.value = clampValue("T", values.T);
+        sliderC.value = clampValue("C", values.C);
+
+        // Three.js
+        let renderer, scene, camera, cubeMesh, pointMesh, projectionLine, controls;
+        let animationId = null;
+        const cubeSize = 800;
+
+        function initThree() {
+          const canvas = document.getElementById("cube3d");
+          if (!canvas) return;
+
+          scene = new THREE.Scene();
+          scene.background = new THREE.Color(0xf5f7fb);
+
+          const aspect =
+            canvas.clientWidth / (canvas.clientHeight || canvas.clientWidth || 1);
+          camera = new THREE.PerspectiveCamera(35, aspect, 0.1, 5000);
+          camera.position.set(1200, 900, 1200);
+          camera.lookAt(0, 0, 0);
+
+          renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+          renderer.setPixelRatio(window.devicePixelRatio || 1);
+          renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+
+          // OrbitControls для интерактивного управления камерой
+          controls = new THREE.OrbitControls(camera, renderer.domElement);
+          controls.enableDamping = true;
+          controls.dampingFactor = 0.08;
+          controls.enablePan = true;
+          controls.enableZoom = true;
+          controls.minDistance = 600;
+          controls.maxDistance = 2400;
+          controls.target.set(0, 0, 0);
+          controls.update();
+          // Изменено по запросу от 03.03.2026
+
+          const light = new THREE.DirectionalLight(0xffffff, 0.9);
+          light.position.set(800, 1200, 600);
+          scene.add(light);
+          scene.add(new THREE.AmbientLight(0xffffff, 0.3));
+
+          // Каркас куба
+          const cubeGeom = new THREE.BoxGeometry(
+            cubeSize,
+            cubeSize,
+            cubeSize
+          );
+          const wire = new THREE.EdgesGeometry(cubeGeom);
+          const lineMat = new THREE.LineBasicMaterial({
+            color: 0x9ca3af,
+            linewidth: 1
+          });
+          cubeMesh = new THREE.LineSegments(wire, lineMat);
+          scene.add(cubeMesh);
+
+          // Точка‑сфера
+          const sphereGeom = new THREE.SphereGeometry(18, 32, 32);
+          const sphereMat = new THREE.MeshPhongMaterial({
+            color: 0x2e7d32
+          });
+          pointMesh = new THREE.Mesh(sphereGeom, sphereMat);
+          scene.add(pointMesh);
+
+          // Линия‑проекция
+          const projGeom = new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(0, 0, 0),
+            new THREE.Vector3(0, -cubeSize / 2, 0)
+          ]);
+          const projMat = new THREE.LineDashedMaterial({
+            color: 0x64748b,
+            linewidth: 1,
+            dashSize: 20,
+            gapSize: 10
+          });
+          projectionLine = new THREE.Line(projGeom, projMat);
+          projectionLine.computeLineDistances();
+          scene.add(projectionLine);
+
+          // Анимационный цикл
+          function animate() {
+            animationId = requestAnimationFrame(animate);
+            if (controls) {
+              controls.update();
+            }
+            renderer.render(scene, camera);
+          }
+          animate();
+
+          window.addEventListener("resize", handleResize);
+        }
+
+        function handleResize() {
+          if (!renderer || !camera) return;
+          const canvas = renderer.domElement;
+          const width = canvas.clientWidth || canvas.parentElement.clientWidth;
+          const height =
+            canvas.clientHeight || canvas.parentElement.clientHeight || width;
+          if (width && height) {
+            camera.aspect = width / height;
+            camera.updateProjectionMatrix();
+            renderer.setSize(width, height, false);
+          }
+        }
+
+        function riskFromDepth(D_from_surface) {
+          if (D_from_surface < 800) return "low";
+          if (D_from_surface > 2200) return "high";
+          return "medium";
+        }
+
+        function colorForRisk(risk) {
+          if (risk === "low") return "#2e7d32";
+          if (risk === "high") return "#ef4444";
+          return "#f59e0b";
+        }
+
+        function updateThreePoint(P, T, C, D_from_surface) {
+          if (!pointMesh || !projectionLine) return;
+          const px =
+            (P - ranges.P.min) / (ranges.P.max - ranges.P.min || 1) - 0.5;
+          const py =
+            (T - ranges.T.min) / (ranges.T.max - ranges.T.min || 1) - 0.5;
+          const pz =
+            (C - ranges.C.min) / (ranges.C.max - ranges.C.min || 1) - 0.5;
+
+          const target = new THREE.Vector3(
+            px * cubeSize,
+            py * cubeSize,
+            pz * cubeSize
+          );
+
+          const start = pointMesh.position.clone();
+          const duration = 250;
+          const startTime = performance.now();
+
+          const risk = riskFromDepth(D_from_surface);
+          const colorHex = colorForRisk(risk).replace("#", "0x");
+          pointMesh.material.color.setHex(parseInt(colorHex, 16));
+
+          function tween() {
+            const now = performance.now();
+            const t = Math.min(1, (now - startTime) / duration);
+            pointMesh.position.lerpVectors(start, target, t);
+
+            const projPoints = [
+              pointMesh.position.clone(),
+              new THREE.Vector3(
+                pointMesh.position.x,
+                -cubeSize / 2,
+                pointMesh.position.z
+              )
+            ];
+            projectionLine.geometry.setFromPoints(projPoints);
+            projectionLine.computeLineDistances();
+
+            if (t < 1) {
+              requestAnimationFrame(tween);
+            }
+          }
+          requestAnimationFrame(tween);
+        }
+
+        // Обновление SVG
+        function updateWellSvg(D_from_surface) {
+          const y =
+            30 + (D_from_surface / TOTAL_DEPTH) * 400; // 30..430
+          precipLine.setAttribute("y1", y);
+          precipLine.setAttribute("y2", y);
+          precipArrow.setAttribute(
+            "points",
+            `75,${y} 95,${y - 15} 95,${y + 15}`
+          );
+          precipLabel.setAttribute("x", 195);
+          precipLabel.setAttribute("y", y + 5);
+          precipLabel.textContent = `${Math.round(D_from_surface)} м`;
+
+          const dangerHeight = Math.max(0, y - 30);
+          dangerZone.setAttribute("y", 30);
+          dangerZone.setAttribute("height", dangerHeight);
+        }
+
+        // Авто‑выбор метода
+        function autoSelectMethod(C, D_from_surface, T) {
+          let recommendedMethod = "chemical";
+          if (C > 15 || D_from_surface < 1200) recommendedMethod = "chemical";
+          else if (T < 70) recommendedMethod = "thermal";
+          else recommendedMethod = "mechanical";
+          return recommendedMethod;
+        }
+
+        function updateFunnelHighlight(showRisks, C, onsetT) {
+          // Уровень 1
+          level1Buttons.forEach((btn) => {
+            const method = btn.getAttribute("data-method");
+            const isSelected = funnelState.method === method;
+            btn.style.border =
+              isSelected ? "2px solid #16a34a" : "1px solid transparent";
+            btn.style.fontWeight = isSelected ? "700" : "600";
+            btn.style.background = isSelected
+              ? "rgba(34,197,94,0.12)"
+              : "transparent";
+          });
+
+          // Уровень 2
+          level2Buttons.forEach((btn) => {
+            const solution = btn.getAttribute("data-solution");
+            const method = btn.getAttribute("data-method");
+            const isSelected = funnelState.solution === solution;
+            let borderColor = isSelected ? "#16a34a" : "transparent";
+            let bg = isSelected ? "rgba(34,197,94,0.12)" : "transparent";
+            let color = "#2d5a87";
+
+            // Рисковые решения при показе рисков
+            if (showRisks) {
+              if (method === "thermal" && C > 10) {
+                borderColor = "#ef4444";
+                bg = "rgba(248,113,113,0.15)";
+                color = "#b91c1c";
+              }
+            }
+
+            btn.style.border = `2px solid ${borderColor}`;
+            btn.style.background = bg;
+            btn.style.color = color;
+          });
+
+          // Уровень 3: параметры
+          if (!funnelState.solution) {
+            solutionParams.textContent =
+              "Выберите метод и решение для расчёта параметров.";
+            return;
+          }
+
+          let text = "";
+          const D_params = calculatePrecipDepth(
+            parseFloat(sliderP.value),
+            parseFloat(sliderT.value),
+            parseFloat(sliderC.value)
+          );
+          const onset = D_params.onsetT || onsetT;
+
+          switch (funnelState.solution) {
+            case "thermal-cable":
+              text =
+                "Рекомендуемая температура прогрева: " +
+                Math.round((onset || 60) + 18) +
+                " °C";
+              if (C > 10) {
+                text +=
+                  " — ВНИМАНИЕ: спекание отложений при >10% АСПО!";
+              }
+              break;
+            case "thermal-wash":
+              text =
+                "Рекомендовать периодическую горячую промывку в зоне выпадения.";
+              break;
+            case "thermal-steam":
+              text = "Паровая обработка в интервале основного выпадения АСПО.";
+              break;
+            case "chemical-dispersant":
+              text =
+                "Расход диспергатора «АСПО-Блок»: " +
+                (C * 2.8).toFixed(1) +
+                " кг/сут на 100 м³/сут дебита.";
+              break;
+            case "chemical-solvent":
+              text =
+                "Расход растворителя «Парафинол»: " +
+                (C * 2.2).toFixed(1) +
+                " кг/сут на 100 м³/сут дебита.";
+              break;
+            case "mechanical-scraper":
+              text =
+                "Механические скребки: скорректировать период спусков с учётом глубины выпадения.";
+              break;
+            case "mechanical-jet":
+              text =
+                "Гидроструйная очистка: сконцентрировать обработку в интервале " +
+                "выпадения АСПО.";
+              break;
+            default:
+              text =
+                "Параметры решения рассчитываются по выбранному методу и сценарию.";
+          }
+
+          solutionParams.textContent = text;
+        }
+
+        function updateMetricsAndVisualization() {
+          const P = parseFloat(sliderP.value);
+          const T = parseFloat(sliderT.value);
+          const C = parseFloat(sliderC.value);
+          const depths = calculatePrecipDepth(P, T, C);
+          const D_from_surface = depths.D_from_surface;
+          const D_from_bottom = depths.D_from_bottom;
+
+          // Метрики
+          metricP.textContent = P.toFixed(1).replace(".0", "");
+          metricT.textContent = T.toFixed(1);
+          metricC.textContent = C.toFixed(1);
+
+          metricDepth.textContent =
+            "Глубина выпадения АСПО: " +
+            `${D_from_surface} м от устья (${D_from_bottom} м от забоя)`;
+
+          // Риск
+          const risk = riskFromDepth(D_from_surface);
+          let riskLabel = "";
+          let riskColor = "";
+          if (risk === "low") {
+            riskLabel = "Низкий риск";
+            riskColor = "#16a34a";
+          } else if (risk === "medium") {
+            riskLabel = "Средний риск";
+            riskColor = "#f59e0b";
+          } else {
+            riskLabel = "Высокий риск";
+            riskColor = "#ef4444";
+          }
+          metricRisk.textContent = riskLabel;
+          metricRisk.style.color = riskColor;
+
+          // Авто‑метод
+          const autoMethod = autoSelectMethod(C, D_from_surface, T);
+          if (!funnelState.method) {
+            funnelState.method = autoMethod;
+          }
+          let methodLabel = "";
+          if (funnelState.method === "thermal") {
+            methodLabel = "🔥 Тепловой";
+          } else if (funnelState.method === "mechanical") {
+            methodLabel = "🛠 Механический";
+          } else if (funnelState.method === "chemical") {
+            methodLabel = "⚗️ Химический";
+          }
+          metricMethod.textContent = methodLabel || "—";
+
+          // SVG
+          updateWellSvg(D_from_surface);
+
+          // 3D
+          updateThreePoint(P, T, C, D_from_surface);
+
+          // Обновление воронки
+          const onsetT = depths.onsetT;
+          updateFunnelHighlight(toggleRisks.checked, C, onsetT);
+
+          // Сохранение текущих значений
+          saveState("values", { P, T, C });
+          saveState("funnel", {
+            ...funnelState,
+            isOpen: isFunnelOpen
+          });
+        }
+
+        // Обработчики слайдеров
+        function handleSliderChange() {
+          valueP.textContent = `P = ${parseFloat(sliderP.value).toFixed(
+            1
+          )} бар`;
+          valueT.textContent = `T = ${parseFloat(sliderT.value).toFixed(
+            1
+          )} °C`;
+          valueC.textContent = `C = ${parseFloat(sliderC.value).toFixed(
+            1
+          )} %`;
+          updateMetricsAndVisualization();
+        }
+
+        sliderP.addEventListener("input", handleSliderChange);
+        sliderT.addEventListener("input", handleSliderChange);
+        sliderC.addEventListener("input", handleSliderChange);
+
+        // Обработчики диапазонов
+        function updateRangesFromInputs() {
+          const P_min = parseFloat(rangePMin.value);
+          const P_max = parseFloat(rangePMax.value);
+          const T_min = parseFloat(rangeTMin.value);
+          const T_max = parseFloat(rangeTMax.value);
+          const C_min = parseFloat(rangeCMin.value);
+          const C_max = parseFloat(rangeCMax.value);
+
+          if (!isNaN(P_min) && !isNaN(P_max) && P_max > P_min) {
+            ranges.P.min = P_min;
+            ranges.P.max = P_max;
+          }
+          if (!isNaN(T_min) && !isNaN(T_max) && T_max > T_min) {
+            ranges.T.min = T_min;
+            ranges.T.max = T_max;
+          }
+          if (!isNaN(C_min) && !isNaN(C_max) && C_max > C_min) {
+            ranges.C.min = C_min;
+            ranges.C.max = C_max;
+          }
+
+          applyRangesToInputs();
+
+          sliderP.value = clampValue("P", sliderP.value);
+          sliderT.value = clampValue("T", sliderT.value);
+          sliderC.value = clampValue("C", sliderC.value);
+
+          saveState("ranges", ranges);
+          handleSliderChange();
+        }
+
+        rangePMin.addEventListener("change", updateRangesFromInputs);
+        rangePMax.addEventListener("change", updateRangesFromInputs);
+        rangeTMin.addEventListener("change", updateRangesFromInputs);
+        rangeTMax.addEventListener("change", updateRangesFromInputs);
+        rangeCMin.addEventListener("change", updateRangesFromInputs);
+        rangeCMax.addEventListener("change", updateRangesFromInputs);
+
+        rangesResetBtn.addEventListener("click", function () {
+          ranges.P = { ...DEFAULT_RANGES.P };
+          ranges.T = { ...DEFAULT_RANGES.T };
+          ranges.C = { ...DEFAULT_RANGES.C };
+          applyRangesToInputs();
+          sliderP.value = ranges.P.value;
+          sliderT.value = ranges.T.value;
+          sliderC.value = ranges.C.value;
+          saveState("ranges", ranges);
+          handleSliderChange();
+        });
+
+        // Показ/скрытие воронки
+        function setFunnelOpen(open) {
+          isFunnelOpen = open;
+          if (open) {
+            variantPanel.style.display = "block";
+            hypercubeWindow.classList.add("hypercube-window-funnel-open");
+            funnelToggleBtn.textContent = "Закрыть воронку рекомендаций";
+          } else {
+            variantPanel.style.display = "none";
+            hypercubeWindow.classList.remove("hypercube-window-funnel-open");
+            funnelToggleBtn.textContent = "Открыть воронку рекомендаций";
+          }
+          saveState("funnel", {
+            ...funnelState,
+            isOpen: isFunnelOpen
+          });
+        }
+
+        funnelToggleBtn.addEventListener("click", function () {
+          setFunnelOpen(!isFunnelOpen);
+        });
+        variantCloseBtn.addEventListener("click", function () {
+          setFunnelOpen(false);
+        });
+
+        // Полноэкранный режим
+        let isFullscreen = false;
+        fullscreenToggleBtn.addEventListener("click", function () {
+          isFullscreen = !isFullscreen;
+          if (isFullscreen) {
+            hypercubeWindow.classList.add("hypercube-window-fullscreen");
+            fullscreenToggleBtn.textContent = "Выйти из полного экрана";
+          } else {
+            hypercubeWindow.classList.remove("hypercube-window-fullscreen");
+            fullscreenToggleBtn.textContent = "Полный экран";
+          }
+          // Размер рендера после изменения классов
+          setTimeout(handleResize, 50);
+        });
+
+        // Обработка выбора метода и решений
+        level1Buttons.forEach((btn) => {
+          btn.addEventListener("click", function () {
+            funnelState.method = this.getAttribute("data-method");
+            saveState("funnel", {
+              ...funnelState,
+              isOpen: isFunnelOpen
+            });
+            updateMetricsAndVisualization();
+          });
+        });
+
+        level2Buttons.forEach((btn) => {
+          btn.addEventListener("click", function () {
+            funnelState.solution = this.getAttribute("data-solution");
+            if (!funnelState.method) {
+              funnelState.method = this.getAttribute("data-method");
+            }
+            saveState("funnel", {
+              ...funnelState,
+              isOpen: isFunnelOpen
+            });
+            updateMetricsAndVisualization();
+          });
+        });
+
+        // Переключатель рисков
+        toggleRisks.addEventListener("change", function () {
+          saveState("risks", toggleRisks.checked);
+          updateMetricsAndVisualization();
+        });
+
+        // Инициализация Three.js и первичное обновление UI
+        initThree();
+        setFunnelOpen(isFunnelOpen);
+        handleSliderChange();
+      });
+    })();
+  </script>
+</body>
+</html>
+
